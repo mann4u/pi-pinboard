@@ -1,6 +1,6 @@
 {
   "name": "pi-pinboard",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Pin decisions and replies in Pi, find them again from any session in the same Git repository.",
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,9 @@
   ],
   "files": [
     "src",
+    "docs",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "pi": {
