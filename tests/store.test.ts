@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
@@ -61,17 +61,23 @@ test("untagged records store tag null and may omit source", async () => {
 	assert.deepEqual(records, [record]);
 });
 
-test("records reject blank bodies and unknown tags", async () => {
+test("saving rejects blank bodies and unknown tags", async () => {
 	const layout = await freshStore();
 	assert.equal(isBlank("   \n\t "), true);
-	const bad = await addPin(layout, { kind: "full", title: "x", body: "ok", tag: "Nope" as never });
+	await assert.rejects(
+		() => addPin(layout, { kind: "full", title: "x", body: "  ", tag: null }),
+		(error: unknown) => error instanceof StoreError && error.code === "invalid-input",
+	);
+	await assert.rejects(
+		() => addPin(layout, { kind: "full", title: "x", body: "ok", tag: "Nope" as never }),
+		(error: unknown) => error instanceof StoreError && error.code === "invalid-input",
+	);
 	const { records, corrupt } = await readPins(layout);
 	assert.equal(records.length, 0);
-	assert.equal(corrupt, 1);
-	assert.ok(bad.id.length > 0);
+	assert.equal(corrupt, 0);
 });
 
-test("P06 concurrent writers in two processes keep every record unique and whole", async () => {
+test("concurrent writers in two processes keep every record unique and whole", async () => {
 	const layout = await freshStore();
 	const script = join(tempDir("pb-worker-"), "worker.ts");
 	writeFileSync(
@@ -97,7 +103,7 @@ for (let index = 0; index < 50; index += 1) {
 	assert.equal(new Set(records.map((record) => record.id)).size, 100);
 });
 
-test("P06 a temporary file left by an interrupted write is not listed", async () => {
+test("a temporary file left by an interrupted write is not listed", async () => {
 	const layout = await freshStore();
 	const kept = await addPin(layout, { kind: "full", title: "kept", body: "kept", tag: null });
 	writeFileSync(join(layout.tmpDir, "pin-interrupted.json"), '{"schemaVersion":1,"id":"half');
@@ -106,7 +112,7 @@ test("P06 a temporary file left by an interrupted write is not listed", async ()
 	assert.equal(corrupt, 0);
 });
 
-test("P07 deleting one record leaves the rest and a stale handle cannot recreate it", async () => {
+test("deleting one record leaves the rest and a stale handle cannot recreate it", async () => {
 	const layout = await freshStore();
 	const first = await addPin(layout, { kind: "full", title: "full", body: "full body", tag: null });
 	const second = await addPin(layout, { kind: "excerpt", title: "excerpt", body: "excerpt body", tag: "Decision" });
@@ -117,7 +123,7 @@ test("P07 deleting one record leaves the rest and a stale handle cannot recreate
 	assert.deepEqual(records, [second]);
 });
 
-test("P08 corrupt and future files are reported without being rewritten", async () => {
+test("corrupt and future files are reported without being rewritten", async () => {
 	const layout = await freshStore();
 	const good = await addPin(layout, { kind: "full", title: "good", body: "good body", tag: null });
 	const corruptPath = join(layout.pinsDir, "broken.json");
@@ -135,7 +141,7 @@ test("P08 corrupt and future files are reported without being rewritten", async 
 	assert.equal(await (await import("node:fs/promises")).readFile(corruptPath, "utf8"), "{ not json");
 });
 
-test("P08 a read-only store keeps readable records and reports a failed save", async () => {
+test("a read-only store keeps readable records and reports a failed save", async () => {
 	const layout = await freshStore();
 	await addPin(layout, { kind: "full", title: "before", body: "before", tag: null });
 	const { chmodSync } = await import("node:fs");
@@ -155,7 +161,7 @@ test("P08 a read-only store keeps readable records and reports a failed save", a
 	}
 });
 
-test("P02 a reused path with a different directory identity is isolated", async () => {
+test("a reused path with a different directory identity is isolated", async () => {
 	const root = tempDir("pb-store-");
 	const project = await projectFor(tempDir("pb-proj-"));
 	const layout = layoutFor(root, project.key);
@@ -168,6 +174,33 @@ test("P02 a reused path with a different directory identity is isolated", async 
 	await assert.rejects(
 		() => ensureProject(layout, project),
 		(error: unknown) => error instanceof StoreError && error.code === "identity-conflict",
+	);
+});
+
+test("a corrupt project.json is reported instead of being replaced", async () => {
+	const root = tempDir("pb-store-");
+	const project = await projectFor(tempDir("pb-proj-"));
+	const layout = layoutFor(root, project.key);
+	await ensureProject(layout, project);
+	writeFileSync(layout.metaFile, "{ not json");
+	await assert.rejects(
+		() => ensureProject(layout, project),
+		(error: unknown) => error instanceof StoreError && error.code === "corrupt-meta",
+	);
+	assert.equal(readFileSync(layout.metaFile, "utf8"), "{ not json");
+});
+
+test("a project.json from another store version is not downgraded", async () => {
+	const root = tempDir("pb-store-");
+	const project = await projectFor(tempDir("pb-proj-"));
+	const layout = layoutFor(root, project.key);
+	await ensureProject(layout, project);
+	const meta = JSON.parse(readFileSync(layout.metaFile, "utf8"));
+	meta.storeVersion = "v9";
+	writeFileSync(layout.metaFile, JSON.stringify(meta));
+	await assert.rejects(
+		() => ensureProject(layout, project),
+		(error: unknown) => error instanceof StoreError && error.code === "future-format",
 	);
 });
 

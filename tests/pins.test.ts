@@ -24,29 +24,42 @@ function record(overrides: Partial<PinRecord> & Pick<PinRecord, "id">): PinRecor
 	};
 }
 
-test("P04 a title comes from the first non-empty line of the final body", () => {
+test("a title comes from the first non-empty line of the final body", () => {
 	assert.equal(deriveTitle("\n\n## 切换默认服务只影响新对话\n其余正文"), "## 切换默认服务只影响新对话");
 	assert.equal(deriveTitle("   缩进的第一行   \n第二行"), "缩进的第一行");
 });
 
-test("P04 blank bodies are detected after trimming", () => {
+test("blank bodies are detected after trimming", () => {
 	assert.equal(isBlank(""), true);
 	assert.equal(isBlank(" \n\t　"), true);
 	assert.equal(isBlank("x"), false);
 });
 
-test("P04 parseRecord rejects records whose body is blank", () => {
+test("parseRecord rejects records whose body is blank", () => {
 	const parsed = parseRecord({ schemaVersion: 1, id: "a", kind: "full", title: "t", body: "  ", tag: null, createdAt: "2026-04-14T08:00:00Z" });
 	assert.equal(parsed.status, "invalid");
 });
 
-test("P04 parseRecord reports future schema versions separately", () => {
+test("parseRecord rejects ids that could escape the store directory", () => {
+	const parsed = parseRecord({
+		schemaVersion: 1,
+		id: "../../project",
+		kind: "full",
+		title: "t",
+		body: "b",
+		tag: null,
+		createdAt: "2026-04-14T08:00:00Z",
+	});
+	assert.equal(parsed.status, "invalid");
+});
+
+test("parseRecord reports future schema versions separately", () => {
 	const parsed = parseRecord({ schemaVersion: 5, id: "a", kind: "full", title: "t", body: "b", tag: null, createdAt: "2026-04-14T08:00:00Z" });
 	assert.equal(parsed.status, "future");
 	assert.equal(parsed.status === "future" && parsed.version, 5);
 });
 
-test("P12 keyword matching is case-insensitive, NFC-normalized and matches title or body", () => {
+test("keyword matching is case-insensitive, NFC-normalized and matches title or body", () => {
 	const records = [
 		record({ id: "1", title: "快捷键冲突", body: "唤起快捷键冲突时允许重设", tag: "Decision" }),
 		record({ id: "2", title: "TODO list", body: "整理快捷键说明", tag: "TODO" }),
@@ -59,7 +72,7 @@ test("P12 keyword matching is case-insensitive, NFC-normalized and matches title
 	assert.deepEqual(queryRecords(records, { keyword: "", tag: "TODO" }).map((r) => r.id), ["2"]);
 });
 
-test("P12 clearing conditions restores every record including untagged ones", () => {
+test("clearing conditions restores every record including untagged ones", () => {
 	const records = [
 		record({ id: "1", tag: "Decision" }),
 		record({ id: "2", tag: null }),
@@ -69,7 +82,7 @@ test("P12 clearing conditions restores every record including untagged ones", ()
 	assert.equal(queryRecords(records, { keyword: "不存在的词", tag: null }).length, 0);
 });
 
-test("P12 untagged filter shows only untagged records", () => {
+test("untagged filter shows only untagged records", () => {
 	const records = [record({ id: "1", tag: "Decision" }), record({ id: "2", tag: null })];
 	assert.deepEqual(queryRecords(records, { keyword: "", tag: "none" }).map((r) => r.id), ["2"]);
 	assert.deepEqual(queryRecords(records, { keyword: "", tag: null }).map((r) => r.id).length, 2);
@@ -83,7 +96,7 @@ test("results sort newest first and break ties by id", () => {
 	assert.deepEqual(sortRecords([older, sameB, sameA]).map((r) => r.id), ["a", "c", "b"]);
 });
 
-test("P04 truncation only affects the title, never the body", () => {
+test("truncation only affects the title, never the body", () => {
 	const body = `${"很长的第一行".repeat(30)}\n第二行保持完整`;
 	const title = deriveTitle(body);
 	assert.equal(title.length, 60);

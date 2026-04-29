@@ -4,6 +4,8 @@ import { chmod, link, mkdir, open, readdir, readFile, unlink } from "node:fs/pro
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+	isBlank,
+	isPinTag,
 	parseRecord,
 	SCHEMA_VERSION,
 	serializeRecord,
@@ -48,12 +50,7 @@ export interface ReadResult {
 	futureFiles: string[];
 }
 
-export type StoreErrorCode =
-	| "read-only"
-	| "not-writable"
-	| "not-found"
-	| "identity-conflict"
-	| "future-format";
+export type StoreErrorCode = "not-writable" | "identity-conflict" | "future-format" | "corrupt-meta" | "invalid-input";
 
 export class StoreError extends Error {
 	readonly code: StoreErrorCode;
@@ -79,12 +76,19 @@ export function layoutFor(root: string, projectKey: string): StoreLayout {
 	};
 }
 
-async function readJsonFile(path: string): Promise<{ ok: true; value: unknown } | { ok: false }> {
+type FileRead = { status: "ok"; value: unknown } | { status: "missing" } | { status: "corrupt" };
+
+async function readJsonFile(path: string): Promise<FileRead> {
+	let text: string;
 	try {
-		const text = await readFile(path, "utf8");
-		return { ok: true, value: JSON.parse(text) as unknown };
+		text = await readFile(path, "utf8");
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT" ? { status: "missing" } : { status: "corrupt" };
+	}
+	try {
+		return { status: "ok", value: JSON.parse(text) as unknown };
 	} catch {
-		return { ok: false };
+		return { status: "corrupt" };
 	}
 }
 
@@ -97,25 +101,29 @@ export async function ensureProject(layout: StoreLayout, project: ResolvedProjec
 	await mkdir(layout.tmpDir, { recursive: true, mode: 0o700 });
 
 	const existing = await readJsonFile(layout.metaFile);
-	if (existing.ok) {
+	if (existing.status === "corrupt") {
+		throw new StoreError("corrupt-meta", `${layout.metaFile} 已损坏，无法确认这个分区属于哪个目录。请先备份后手动处理该文件。`);
+	}
+	if (existing.status === "ok") {
 		const meta = existing.value as Partial<ProjectMeta>;
 		if (
-			meta &&
-			typeof meta === "object" &&
-			meta.kind === project.kind &&
-			typeof meta.path === "string" &&
-			meta.identity &&
+			typeof meta !== "object" ||
+			meta === null ||
+			typeof meta.storeVersion !== "string" ||
+			meta.kind !== project.kind ||
+			typeof meta.path !== "string" ||
+			!meta.identity ||
 			!sameIdentity(meta.identity, project.identity)
 		) {
 			throw new StoreError(
 				"identity-conflict",
-				`The stored partition for ${project.path} belongs to a different directory. Move or delete ${layout.projectDir} after confirming it holds no records you need.`,
+				`已有分区属于另一个目录或格式不完整。确认不再需要其中的收藏后，再手动处理 ${layout.projectDir}。`,
 			);
 		}
-		if (meta && typeof meta === "object" && meta.storeVersion !== STORE_VERSION && typeof meta.storeVersion === "string") {
+		if (meta.storeVersion !== STORE_VERSION) {
 			throw new StoreError(
 				"future-format",
-				`${layout.metaFile} was written by a newer pinboard (${meta.storeVersion}); this version is ${STORE_VERSION}.`,
+				`${layout.metaFile} 由另一个版本的 pinboard（${meta.storeVersion}）写入，当前版本为 ${STORE_VERSION}。`,
 			);
 		}
 		return;
@@ -160,6 +168,12 @@ function isWritableError(error: unknown): boolean {
  * writers never overwrite each other.
  */
 export async function addPin(layout: StoreLayout, input: NewPinInput): Promise<PinRecord> {
+	if (isBlank(input.body)) {
+		throw new StoreError("invalid-input", "收藏正文不能为空。");
+	}
+	if (input.tag !== null && !isPinTag(input.tag)) {
+		throw new StoreError("invalid-input", `未知标签：${String(input.tag)}`);
+	}
 	const now = input.now ?? new Date();
 	try {
 		await mkdir(layout.tmpDir, { recursive: true, mode: 0o700 });
@@ -252,7 +266,7 @@ export async function readPins(layout: StoreLayout): Promise<ReadResult> {
 
 export async function getPin(layout: StoreLayout, id: string): Promise<PinRecord | undefined> {
 	const existing = await readJsonFile(join(layout.pinsDir, `${id}.json`));
-	if (!existing.ok) return undefined;
+	if (existing.status !== "ok") return undefined;
 	const parsed = parseRecord(existing.value);
 	return parsed.status === "ok" ? parsed.record : undefined;
 }

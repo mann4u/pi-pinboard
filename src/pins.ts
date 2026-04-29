@@ -76,6 +76,9 @@ export function parseRecord(raw: unknown): ParseResult {
 	if (typeof value.id !== "string" || value.id.length === 0) {
 		return { status: "invalid", reason: "id is missing" };
 	}
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(value.id)) {
+		return { status: "invalid", reason: "id contains unsupported characters" };
+	}
 	if (value.kind !== "full" && value.kind !== "excerpt") {
 		return { status: "invalid", reason: "kind must be full or excerpt" };
 	}
