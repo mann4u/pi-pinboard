@@ -1,6 +1,6 @@
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, truncateToWidth, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
-import { PIN_TAGS, queryRecords, type PinQuery, type PinRecord, type PinTag, type PinTagFilter } from "./pins.ts";
+import { PIN_TAGS, queryRecords, type PinQuery, type PinRecord, type PinTagFilter } from "./pins.ts";
 import { sanitizeForDisplay } from "./pi.ts";
 
 export type BoardMode = "list" | "search" | "preview";
@@ -44,7 +44,6 @@ export class BoardModel {
 	selectedId: string | null;
 	mode: BoardMode = "list";
 	scrollOffset = 0;
-	message: BoardMessage | null = null;
 
 	constructor(init: BoardInit) {
 		this.projectName = init.projectName;
@@ -150,15 +149,10 @@ export class BoardModel {
 		this.mode = "list";
 	}
 
-	/** Refresh the record list after another window changed the store. */
+	/** Replace the record list after another window changed the store. */
 	reload(records: PinRecord[], problems: { corrupt: number; futureVersion: number | null }): void {
 		this.records = records;
 		this.problems = problems;
-		this.normalizeSelection();
-	}
-
-	remove(recordId: string): void {
-		this.records = this.records.filter((record) => record.id !== recordId);
 		this.normalizeSelection();
 	}
 }
@@ -169,15 +163,21 @@ export interface BoardActionResult {
 	query?: PinQuery;
 }
 
-export interface BoardCallbacks {
-	onAction(result: BoardActionResult): void;
+/**
+ * The printable character for one key press. Terminals using the Kitty keyboard protocol send
+ * printable keys as CSI-u sequences, so comparing the raw input would miss them.
+ */
+function printableChar(data: string): string | undefined {
+	const decoded = decodePrintableKey(data);
+	if (decoded !== undefined) return decoded;
+	return data.length === 1 && data >= " " ? data : undefined;
 }
 
 function fit(line: string, width: number): string {
 	return truncateToWidth(line, width, "…");
 }
 
-function padBetween(left: string, right: string, width: number, _theme?: BoardTheme): string {
+function padBetween(left: string, right: string, width: number): string {
 	const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
 	return fit(`${left}${" ".repeat(gap)}${right}`, width);
 }
@@ -257,7 +257,7 @@ export function renderBoard(model: BoardModel, width: number, theme: BoardTheme 
 		model.mode === "preview"
 			? "Esc 返回    c 复制    i 插入草稿    d 删除本条    e 导出"
 			: model.mode === "search"
-				? "输入关键词   Backspace 删除   Enter 完成   Esc 取消搜索"
+				? "输入关键词   Backspace 删除   Ctrl+U 清空   Enter 完成   Esc 返回列表"
 				: "↑↓ 选择   / 搜索   Tab 标签   Enter 预览   c 复制   i 插入草稿   d 删除本条   e 导出   Esc 关闭";
 	lines.push(fit(theme.fg("dim", footer.replace("e 导出", `e 导出 ${exportCount} 条`)), width));
 
@@ -266,10 +266,6 @@ export function renderBoard(model: BoardModel, width: number, theme: BoardTheme 
 	}
 	if (model.problems.futureVersion !== null) {
 		lines.push(fit(theme.fg("warning", `发现格式版本 ${model.problems.futureVersion} 的收藏，请升级扩展后查看。`), width));
-	}
-	if (model.message) {
-		const color = model.message.level === "error" ? "error" : model.message.level === "warning" ? "warning" : "success";
-		lines.push(fit(theme.fg(color, model.message.text), width));
 	}
 	return lines;
 }
@@ -305,7 +301,7 @@ export class BoardComponent implements Component {
 
 	handleInput(data: string): void {
 		const model = this.model;
-		if (matchesKey(data, "escape")) {
+		if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
 			if (model.mode === "preview") model.closePreview();
 			else if (model.mode === "search") model.endSearch();
 			else this.emit({ action: "close" });
@@ -314,9 +310,10 @@ export class BoardComponent implements Component {
 		}
 		if (model.mode === "search") {
 			if (matchesKey(data, "enter")) model.endSearch();
+			else if (matchesKey(data, "ctrl+u")) model.clearKeyword();
 			else if (matchesKey(data, "backspace")) model.backspace();
 			else {
-				const char = decodePrintableKey(data) ?? (data.length === 1 && data >= " " ? data : undefined);
+				const char = printableChar(data);
 				if (char !== undefined) model.appendChar(char);
 			}
 			this.tui.requestRender();
@@ -348,25 +345,26 @@ export class BoardComponent implements Component {
 			this.tui.requestRender();
 			return;
 		}
-		if (data === "/") {
+		const char = printableChar(data);
+		if (char === "/") {
 			model.startSearch();
 			this.tui.requestRender();
 			return;
 		}
 		const record = model.selected();
-		if (data === "c" && record) {
+		if (char === "c" && record) {
 			this.emit({ action: "copy", record });
 			return;
 		}
-		if (data === "i" && record) {
+		if (char === "i" && record) {
 			this.emit({ action: "insert", record });
 			return;
 		}
-		if (data === "d" && record) {
+		if (char === "d" && record) {
 			this.emit({ action: "delete", record });
 			return;
 		}
-		if (data === "e") {
+		if (char === "e") {
 			this.emit({ action: "export", query: model.query });
 			return;
 		}
