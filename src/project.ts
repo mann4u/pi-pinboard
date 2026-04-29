@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 
 export type ProjectKind = "git" | "directory";
 
@@ -39,6 +39,14 @@ export interface GitRunnerResult {
 export type GitRunner = (args: string[], cwd: string) => GitRunnerResult;
 
 const NOT_A_REPOSITORY = /not a git repository/i;
+
+/** Display name of the repository. Derived from the common directory so subdirectories and
+ * linked worktrees of one repository all show the same name. */
+function gitProjectName(commonDir: string, fallback: string): string {
+	const base = basename(commonDir);
+	if (base === ".git") return basename(dirname(commonDir)) || fallback;
+	return base.replace(/\.git$/u, "") || fallback;
+}
 
 export function runGit(args: string[], cwd: string): GitRunnerResult {
 	try {
@@ -122,7 +130,7 @@ export async function resolveProject(cwd: string, git: GitRunner = runGit): Prom
 				path: normalized,
 				identity,
 				key: projectKey("git", normalized),
-				name: basename(normalized).replace(/\.git$/u, "") || basename(absoluteCwd),
+				name: gitProjectName(normalized, basename(absoluteCwd)),
 			},
 		};
 	}
