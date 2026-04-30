@@ -24,9 +24,12 @@ function dateLabel(iso: string): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Escape Markdown syntax in a title; the body is kept exactly as the user confirmed it. */
+/**
+ * Escape Markdown inline syntax in a title; the body is kept exactly as the user confirmed it.
+ * Ordinary punctuation like `-` or `.` stays readable because the title is written inline.
+ */
 export function escapeTitle(title: string): string {
-	return title.replace(/([\\`*_{}[\]()#+\-.!|>~])/gu, "\\$1");
+	return title.replace(/([\\`*_{}[\]<>~|#])/gu, "\\$1");
 }
 
 /**
@@ -47,16 +50,7 @@ export function renderMarkdown(projectName: string, records: readonly PinRecord[
 	return `${lines.join("\n").replace(/\n+$/u, "")}\n`;
 }
 
-export interface ExportPlan {
-	records: PinRecord[];
-	ids: string[];
-	projectName: string;
-	dir: string;
-	query: PinQuery;
-	targetHint: string;
-}
-
-export function planExport(projectName: string, dir: string, query: PinQuery, now = new Date()): string {
+export function planExport(projectName: string, dir: string, now = new Date()): string {
 	return join(dir, `${sanitizeFileName(projectName)}-pins-${dayStamp(now)}.md`);
 }
 
@@ -154,6 +148,7 @@ export interface RecheckOutcome {
 	status: "stable" | "changed" | "empty";
 	count: number;
 	ids: string[];
+	records: PinRecord[];
 	message: string;
 }
 
@@ -162,13 +157,14 @@ export function recheckIds(records: readonly PinRecord[], query: PinQuery, previ
 	const current = queryRecords([...records], query);
 	const ids = current.map((record) => record.id);
 	if (ids.length === 0) {
-		return { status: "empty", count: 0, ids, message: "没有匹配的收藏。" };
+		return { status: "empty", count: 0, ids, records: current, message: "没有匹配的收藏。" };
 	}
 	const changed = ids.length !== previousIds.length || ids.some((id, index) => id !== previousIds[index]);
 	return {
 		status: changed ? "changed" : "stable",
 		count: current.length,
 		ids,
+		records: current,
 		message: changed ? `匹配结果已变化，当前为 ${ids.length} 条，请重新确认。` : "匹配结果未变化。",
 	};
 }
