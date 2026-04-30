@@ -1,6 +1,6 @@
 import { copyToClipboard, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { BoardComponent, BoardModel, type BoardActionResult } from "./board.ts";
-import { defaultExportDir, ExportError, planExport, writeExport, type ExportOutcome } from "./export.ts";
+import { defaultExportDir, ExportError, planExport, recheckIds, writeExport, type ExportOutcome } from "./export.ts";
 import { deriveTitle, isBlank, PIN_TAGS, queryRecords, type PinQuery, type PinRecord, type PinTag, type PinTagFilter } from "./pins.ts";
 import { copyBody, formatReplyTime, listReplies, sanitizeForDisplay, type ReplyCandidate } from "./pi.ts";
 import { resolveProject, type ResolvedProject } from "./project.ts";
@@ -9,6 +9,7 @@ import {
 	addPin,
 	defaultStoreRoot,
 	ensureProject,
+	getPin,
 	layoutFor,
 	readPins,
 	removePin,
@@ -21,7 +22,6 @@ const SHORTCUT_ENV = "PI_PINBOARD_SHORTCUT";
 
 interface SessionState {
 	generation: number;
-	sessionId: string;
 	keyword: string;
 	tag: PinTagFilter;
 	selectedId: string | null;
@@ -29,7 +29,6 @@ interface SessionState {
 
 let state: SessionState = {
 	generation: 0,
-	sessionId: "",
 	keyword: "",
 	tag: null,
 	selectedId: null,
@@ -44,13 +43,27 @@ function bumpGeneration(): void {
 	close?.();
 }
 
+/** Notify through ctx and stay silent when the host already invalidated it after a session swap. */
+function notifyIfActive(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error"): void {
+	try {
+		ctx.ui.notify(message, level);
+	} catch {
+		// The ctx belongs to a replaced session; nothing can be shown through it anymore.
+	}
+}
+
 /** True while the session captured when the panel opened is still the active one. */
 async function stillActive(ctx: ExtensionContext, generation: number, sessionId: string, projectKey: string): Promise<boolean> {
-	if (ctx.mode !== "tui") return false;
 	if (generation !== state.generation) return false;
-	if (ctx.sessionManager.getSessionId() !== sessionId) return false;
-	const resolved = await resolveProject(ctx.cwd);
-	return resolved.ok && resolved.project.key === projectKey;
+	try {
+		if (ctx.mode !== "tui") return false;
+		if (ctx.sessionManager.getSessionId() !== sessionId) return false;
+		const resolved = await resolveProject(ctx.cwd);
+		return resolved.ok && resolved.project.key === projectKey;
+	} catch {
+		// The host marks the ctx stale after a session replacement.
+		return false;
+	}
 }
 
 async function resolveOrNotify(ctx: ExtensionContext): Promise<ResolvedProject | undefined> {
@@ -97,7 +110,7 @@ async function openStore(ctx: ExtensionContext, project: ResolvedProject): Promi
 
 function describeQuery(query: PinQuery): string {
 	const keyword = query.keyword.trim().length > 0 ? `关键词「${query.keyword.trim()}」` : "关键词（无）";
-	const tag = query.tag !== null ? `标签 ${query.tag}` : "标签（全部）";
+	const tag = query.tag === null ? "标签（全部）" : query.tag === "none" ? "标签 无标签" : `标签 ${query.tag}`;
 	return `${keyword} · ${tag}`;
 }
 
@@ -139,6 +152,10 @@ async function saveRecord(
 	input: SaveInput,
 ): Promise<PinRecord | undefined> {
 	for (let attempt = 0; attempt < 3; attempt += 1) {
+		if (!(await stillActive(ctx, token.generation, token.sessionId, token.projectKey))) {
+			notifyIfActive(ctx, "会话或项目已切换，已取消保存。", "warning");
+			return undefined;
+		}
 		try {
 			return await addPin(layout, { ...input });
 		} catch (error) {
@@ -149,10 +166,6 @@ async function saveRecord(
 				`无法写入收藏库：${error.message}\n待保存文本（可复制后在可写环境重试）：\n${previewText(input.body)}`,
 			);
 			if (!retry) return undefined;
-			if (!(await stillActive(ctx, token.generation, token.sessionId, token.projectKey))) {
-				ctx.ui.notify("会话或项目已切换，已取消保存。", "warning");
-				return undefined;
-			}
 		}
 	}
 	ctx.ui.notify("保存仍失败，已放弃本次收藏。", "error");
@@ -168,6 +181,8 @@ async function pinCommand(ctx: ExtensionContext): Promise<void> {
 	if (!project) return;
 	const opened = await openStore(ctx, project);
 	if (!opened) return;
+	const generation = state.generation;
+	const sessionId = ctx.sessionManager.getSessionId();
 
 	// SAFETY: SessionManager exposes typed SessionEntry values; listReplies only reads the structural fields it declares.
 	const replies = listReplies(ctx.sessionManager.getBranch());
@@ -217,16 +232,12 @@ async function pinCommand(ctx: ExtensionContext): Promise<void> {
 		return;
 	}
 
-	const record = await saveRecord(ctx, opened.layout, {
-		generation: state.generation,
-		sessionId: ctx.sessionManager.getSessionId(),
-		projectKey: project.key,
-	}, {
+	const record = await saveRecord(ctx, opened.layout, { generation, sessionId, projectKey: project.key }, {
 		kind,
 		title,
 		body,
 		tag,
-		source: { sessionId: ctx.sessionManager.getSessionId(), entryId: reply.entryId },
+		source: { sessionId, entryId: reply.entryId },
 	});
 	if (!record) return;
 	ctx.ui.notify(`已收藏：${record.title}（${record.id.slice(0, 8)}）`, "info");
@@ -247,6 +258,7 @@ async function runExport(params: ExportParams): Promise<ExportOutcome> {
 		const matched = queryRecords(fresh.records, query);
 		const ids = matched.map((record) => record.id);
 		if (matched.length === 0) {
+			ctx.ui.notify("没有匹配的收藏，不生成导出文件。", "warning");
 			return { status: "empty", count: 0, ids: [], message: "没有匹配的收藏，不生成导出文件。" };
 		}
 		if (fresh.corrupt > 0) {
@@ -254,35 +266,46 @@ async function runExport(params: ExportParams): Promise<ExportOutcome> {
 				"有记录无法读取",
 				`有 ${fresh.corrupt} 条记录损坏、无法读取。是否继续导出 ${matched.length} 条可读记录？`,
 			);
-			if (!proceed) return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+			if (!proceed) {
+				ctx.ui.notify("已取消导出。", "info");
+				return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+			}
 		}
 		const defaultDir = defaultExportDir();
 		const dirInput = await ctx.ui.input("导出到哪个目录", defaultDir);
-		if (dirInput === undefined) return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+		if (dirInput === undefined) {
+			ctx.ui.notify("已取消导出。", "info");
+			return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+		}
 		const dir = dirInput.trim().length > 0 ? dirInput.trim() : defaultDir;
-		const target = planExport(project.name, dir, query);
+		const target = planExport(project.name, dir);
 		const confirmed = await ctx.ui.confirm(
 			"导出确认",
 			`项目：${project.name}\n条件：${describeQuery(query)}\n条数：${matched.length}\n目标文件：${target}`,
 		);
-		if (!confirmed) return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+		if (!confirmed) {
+			ctx.ui.notify("已取消导出。", "info");
+			return { status: "empty", count: 0, ids: [], message: "已取消导出。" };
+		}
 
 		if (!(await stillActive(ctx, token.generation, token.sessionId, token.projectKey))) {
-			ctx.ui.notify("会话或项目已切换，已取消导出。", "warning");
+			notifyIfActive(ctx, "会话或项目已切换，已取消导出。", "warning");
 			return { status: "empty", count: 0, ids: [], message: "会话或项目已切换，已取消。" };
 		}
 		const rechecked = await readPins(layout);
-		const after = queryRecords(rechecked.records, query);
-		const afterIds = after.map((record) => record.id);
-		const changed = afterIds.length !== ids.length || afterIds.some((id, index) => id !== ids[index]);
-		if (changed) {
-			ctx.ui.notify(`列表在确认后发生变化：${ids.length} 条 → ${afterIds.length} 条，请重新确认。`, "warning");
+		const check = recheckIds(rechecked.records, query, ids);
+		if (check.status === "empty") {
+			ctx.ui.notify("没有匹配的收藏，不生成导出文件。", "warning");
+			return { status: "empty", count: 0, ids: [], message: check.message };
+		}
+		if (check.status === "changed") {
+			ctx.ui.notify(`列表在确认后发生变化：${ids.length} 条 → ${check.count} 条，请重新确认。`, "warning");
 			continue;
 		}
 		try {
-			const result = await writeExport(dir, project.name, after);
+			const result = await writeExport(dir, project.name, check.records);
 			ctx.ui.notify(`已导出 ${result.count} 条到 ${result.path}`, "info");
-			return { status: "written", path: result.path, count: result.count, ids: afterIds, message: `已导出 ${result.count} 条` };
+			return { status: "written", path: result.path, count: result.count, ids: check.ids, message: `已导出 ${result.count} 条` };
 		} catch (error) {
 			if (error instanceof ExportError) {
 				ctx.ui.notify(`导出失败：${error.message}`, "error");
@@ -342,28 +365,45 @@ async function pinsCommand(ctx: ExtensionContext): Promise<void> {
 
 		if (result.action === "close") break;
 		if (!(await stillActive(ctx, generation, sessionId, projectKey))) {
-			ctx.ui.notify("会话或项目已切换，已取消操作。", "warning");
+			notifyIfActive(ctx, "会话或项目已切换，已取消操作。", "warning");
 			break;
 		}
 
-		if (result.action === "copy" && result.record) {
-			const outcome = await copyBody(result.record.body, copyToClipboard);
+		// Another window may have removed the record while the panel was open; act on what is on
+		// disk now instead of the snapshot the panel rendered.
+		const record = result.record ? await getPin(opened.layout, result.record.id) : undefined;
+		if (result.record && !record) {
+			ctx.ui.notify("该条收藏已不存在，列表已刷新。", "warning");
+			const reopened = await openStore(ctx, project);
+			if (!reopened) break;
+			opened = reopened;
+			continue;
+		}
+
+		if (result.action === "copy" && record) {
+			const outcome = await copyBody(record.body, copyToClipboard);
 			ctx.ui.notify(outcome.message, outcome.status === "failed" ? "error" : "info");
 			continue;
 		}
-		if (result.action === "insert" && result.record) {
-			ctx.ui.pasteToEditor(result.record.body);
+		if (result.action === "insert" && record) {
+			ctx.ui.pasteToEditor(record.body);
 			ctx.ui.notify("已插入草稿，未发送。", "info");
 			break;
 		}
-		if (result.action === "delete" && result.record) {
-			const record = result.record;
+		if (result.action === "delete" && record) {
 			const confirmed = await ctx.ui.confirm(
 				"删除收藏",
 				`删除「${record.title}」？\n只删除这条收藏，不影响原会话、其他收藏和已导出的文件。`,
 			);
 			if (!confirmed) continue;
-			const removed = await removePin(opened.layout, record.id);
+			let removed = false;
+			try {
+				removed = await removePin(opened.layout, record.id);
+			} catch (error) {
+				if (!(error instanceof StoreError)) throw error;
+				ctx.ui.notify(`删除失败：${error.message}`, "error");
+				continue;
+			}
 			ctx.ui.notify(
 				removed ? `已删除：${record.title}` : "该条收藏已不存在，列表已刷新。",
 				removed ? "info" : "warning",
@@ -375,19 +415,21 @@ async function pinsCommand(ctx: ExtensionContext): Promise<void> {
 		}
 		if (result.action === "export") {
 			const outcome = await runExport({ ctx, project, layout: opened.layout, query: result.query ?? model.query, token });
+			if (outcome.status === "written") break;
 			const reopened = await openStore(ctx, project);
 			if (!reopened) break;
 			opened = reopened;
-			if (outcome.status === "written") break;
 		}
 	}
+	state.keyword = "";
+	state.tag = null;
+	state.selectedId = null;
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async () => {
 		state = {
 			generation: state.generation + 1,
-			sessionId: ctx.sessionManager.getSessionId(),
 			keyword: "",
 			tag: null,
 			selectedId: null,
@@ -425,7 +467,7 @@ export default function (pi: ExtensionAPI) {
 			},
 		});
 	}
-	if (decision.reason !== "无冲突") {
+	if (decision.conflicts.length > 0) {
 		pi.on("session_start", (_event, ctx) => {
 			ctx.ui.notify(`pi-pinboard 快捷键选择：${decision.reason}`, "warning");
 		});

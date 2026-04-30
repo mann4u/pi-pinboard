@@ -131,7 +131,7 @@ function openPanel(host: ReturnType<typeof createFakeHost>) {
 	};
 }
 
-test("P04 the same reply saves as two independent records: full and excerpt", async () => {
+test("the same reply saves as two independent records: full and excerpt", async () => {
 	const h = await harness();
 	const full = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "Decision"], confirm: [true] },
@@ -158,7 +158,7 @@ test("P04 the same reply saves as two independent records: full and excerpt", as
 	assert.equal(excerptRecord.source?.entryId, "d12ac301");
 });
 
-test("P04 cancelling the excerpt editor and saving a blank excerpt create no record", async () => {
+test("cancelling the excerpt editor and saving a blank excerpt create no record", async () => {
 	const h = await harness();
 	const cancelled = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "编辑摘录"], editor: [undefined] },
@@ -175,7 +175,7 @@ test("P04 cancelling the excerpt editor and saving a blank excerpt create no rec
 	assert.match(blank.notifications.at(-1)!.message, /为空/u);
 });
 
-test("P04 the excerpt record holds only the final text, never the removed paragraphs", async () => {
+test("the excerpt record holds only the final text, never the removed paragraphs", async () => {
 	const h = await harness();
 	const kept = "只保留这一句";
 	const host = h.host({
@@ -195,7 +195,7 @@ test("P04 the excerpt record holds only the final text, never the removed paragr
 	assert.equal(records[0]!.title, kept);
 });
 
-test("P03 the reply picker only lists completed assistant messages with text", async () => {
+test("the reply picker only lists completed assistant messages with text", async () => {
 	const h = await harness();
 	const host = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -213,7 +213,7 @@ test("P03 the reply picker only lists completed assistant messages with text", a
 	]);
 });
 
-test("P05 after the original session is gone a linked worktree can still read the record", async () => {
+test("after the original session is gone a linked worktree can still read the record", async () => {
 	const h = await harness();
 	const host = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -235,7 +235,7 @@ test("P05 after the original session is gone a linked worktree can still read th
 	await run;
 });
 
-test("P09 preview then cancel keeps the draft and cursor untouched and sends nothing (panel)", async () => {
+test("preview then cancel keeps the draft and cursor untouched and sends nothing (panel)", async () => {
 	const h = await harness();
 	const seed = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -258,7 +258,7 @@ test("P09 preview then cancel keeps the draft and cursor untouched and sends not
 	assert.equal(host.pastes.length, 0);
 });
 
-test("P10 insert puts the record body into the draft once, between both halves, without sending", async () => {
+test("insert puts the record body into the draft once, between both halves, without sending", async () => {
 	const h = await harness();
 	const seed = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -281,7 +281,7 @@ test("P10 insert puts the record body into the draft once, between both halves, 
 	assert.equal(host.editor.cursor, 3 + REPLY_FULL.length);
 });
 
-test("P15 switching the session while the panel is open invalidates the pending insert", async () => {
+test("switching the session while the panel is open invalidates the pending insert", async () => {
 	const h = await harness();
 	const seed = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -302,7 +302,7 @@ test("P15 switching the session while the panel is open invalidates the pending 
 	assert.equal(host.editor.text, draft);
 });
 
-test("P07 deleting a record from the panel removes only that record", async () => {
+test("deleting a record from the panel removes only that record", async () => {
 	const h = await harness();
 	for (const [text, id, time] of [
 		[REPLY_FULL, "d12ac301", REPLY_TIME],
@@ -330,7 +330,7 @@ test("P07 deleting a record from the panel removes only that record", async () =
 	assert.equal((await h.records()).length, 1);
 });
 
-test("P13 export writes the filtered matches", async () => {
+test("export writes the filtered matches", async () => {
 	const h = await harness();
 	const seed = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "Decision"], confirm: [true] },
@@ -350,7 +350,7 @@ test("P13 export writes the filtered matches", async () => {
 	assert.match(readFileSync(join(h.exportDir, files[0]!), "utf8"), new RegExp(REPLY_FULL, "u"));
 });
 
-test("P14 export re-confirms when the matching ids change after confirmation", async () => {
+test("export re-confirms when the matching ids change after confirmation", async () => {
 	const h = await harness();
 	const seed = h.host({
 		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
@@ -390,4 +390,61 @@ test("P14 export re-confirms when the matching ids change after confirmation", a
 	const files = existsSync(h.exportDir) ? readdirSync(h.exportDir).filter((name) => name.endsWith(".md")) : [];
 	assert.equal(files.length, 0);
 	assert.match(host.notifications.map((n) => n.message).join("\n"), /重新确认/u);
+});
+
+test("inserting a record another window already deleted refreshes the panel instead of pasting", async () => {
+	const h = await harness();
+	const seed = h.host({
+		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
+	});
+	await h.start(seed.ctx);
+	await h.run("pin", seed.ctx);
+	const recordId = (await h.records())[0]!.id;
+
+	const draft = "草稿";
+	const host = h.host({ editorText: draft, cursor: draft.length });
+	await h.start(host.ctx);
+	const run = h.run("pins", host.ctx);
+	const panel = await openPanel(host).wait();
+	const { removePin } = await import("../src/store.ts");
+	const resolved = await resolveProject(h.repo);
+	if (!resolved.ok) throw new Error(resolved.message);
+	await removePin(layoutFor(defaultStoreRoot(), resolved.project.key), recordId);
+	panel.keys("i");
+	for (let i = 0; i < 80 && host.panels.length < 2; i += 1) {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	host.panels[host.panels.length - 1]!.keys("\x1b");
+	await run;
+
+	assert.equal(host.pastes.length, 0);
+	assert.equal(host.editor.text, draft);
+	assert.match(host.notifications.map((n) => n.message).join("\n"), /已不存在/u);
+});
+
+test("exporting a filter with zero matches reports why no file was created", async () => {
+	const h = await harness();
+	const seed = h.host({
+		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
+	});
+	await h.start(seed.ctx);
+	await h.run("pin", seed.ctx);
+
+	const host = h.host({});
+	await h.start(host.ctx);
+	const run = h.run("pins", host.ctx);
+	const panel = await openPanel(host).wait();
+	panel.keys("/");
+	panel.keys("z");
+	panel.keys("\r");
+	panel.keys("e");
+	for (let i = 0; i < 80 && host.panels.length < 2; i += 1) {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	host.panels[host.panels.length - 1]!.keys("\x1b");
+	await run;
+
+	const files = existsSync(h.exportDir) ? readdirSync(h.exportDir).filter((name) => name.endsWith(".md")) : [];
+	assert.equal(files.length, 0);
+	assert.match(host.notifications.map((n) => n.message).join("\n"), /没有匹配的收藏/u);
 });
