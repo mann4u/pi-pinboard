@@ -70,10 +70,8 @@ const HOST_DEFAULT_KEYS = new Set([
 export interface ShortcutDecision {
 	shortcut: KeyId | "";
 	reason: string;
-}
-
-function agentDir(): string {
-	return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+	/** Candidates skipped before the winner was chosen (or all candidates when none is usable). */
+	conflicts: string[];
 }
 
 /** Keys the user has already bound, action name included. */
@@ -125,9 +123,7 @@ export function resolveShortcutConflict(
 			skipped.push(`${normalized} 已被用户键位 ${owner} 占用`);
 			continue;
 		}
-		return { shortcut: normalized as KeyId, reason: skipped.join("；") || "无冲突" };
+		return { shortcut: normalized as KeyId, reason: skipped.join("；") || "无冲突", conflicts: skipped };
 	}
-	return { shortcut: "", reason: skipped.join("；") };
+	return { shortcut: "", reason: skipped.join("；") || "所有候选键位均被占用", conflicts: skipped };
 }
-
-export { agentDir };

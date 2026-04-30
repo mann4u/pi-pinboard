@@ -15,12 +15,14 @@ test("the default shortcut is free of host bindings", () => {
 	const decision = resolveShortcutConflict(["ctrl+shift+b", "alt+shift+b"], {});
 	assert.equal(decision.shortcut, "ctrl+shift+b");
 	assert.equal(decision.reason, "无冲突");
+	assert.deepEqual(decision.conflicts, []);
 });
 
 test("a host-reserved key is skipped and the next candidate is chosen", () => {
 	const decision = resolveShortcutConflict(["ctrl+p", "ctrl+shift+b"], {});
 	assert.equal(decision.shortcut, "ctrl+shift+b");
 	assert.match(decision.reason, /ctrl\+p 已是 Pi 内置键位/u);
+	assert.equal(decision.conflicts.length, 1);
 });
 
 test("a key the user already bound is skipped", () => {
