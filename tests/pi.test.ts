@@ -21,7 +21,7 @@ function assistant(id: string, content: unknown[], stopReason = "stop", timestam
 	};
 }
 
-test("P03 only completed assistant messages with visible text are listed", () => {
+test("only completed assistant messages with visible text are listed", () => {
 	const branch: BranchEntryLike[] = [
 		assistant("a1", [{ type: "text", text: "First reply" }]),
 		assistant("a2", [{ type: "thinking", thinking: "hidden" }, { type: "toolCall", id: "t", name: "bash" }]),
@@ -36,7 +36,7 @@ test("P03 only completed assistant messages with visible text are listed", () =>
 	assert.deepEqual(replies.map((reply) => reply.entryId), ["a6", "a1"]);
 });
 
-test("P03 visible text joins text blocks in order and skips thinking and tool calls", () => {
+test("visible text joins text blocks in order and skips thinking and tool calls", () => {
 	const message = {
 		role: "assistant",
 		content: [
@@ -53,26 +53,26 @@ test("P03 visible text joins text blocks in order and skips thinking and tool ca
 	assert.equal(text.includes("call-1"), false);
 });
 
-test("P03 a branch with a fork lists only the current branch", () => {
+test("a branch with a fork lists only the current branch", () => {
 	const main = [assistant("root", [{ type: "text", text: "root reply" }])];
 	const forked = [assistant("fork", [{ type: "text", text: "fork reply" }])];
 	assert.deepEqual(listReplies(forked).map((reply) => reply.entryId), ["fork"]);
 	assert.deepEqual(listReplies(main).map((reply) => reply.entryId), ["root"]);
 });
 
-test("P04 first line summary drops Markdown markers and truncates the title only", () => {
+test("first line summary drops Markdown markers and truncates the title only", () => {
 	assert.equal(firstLineOf("\n# 切换默认服务只影响新对话\n\n正文"), "切换默认服务只影响新对话");
 	const long = firstLineOf("一二三四五六七八九十".repeat(20), 12);
 	assert.equal(long.length, 12);
 	assert.equal(long.endsWith("…"), true);
 });
 
-test("P03 reply time is formatted for the picker", () => {
+test("reply time is formatted for the picker", () => {
 	const formatted = formatReplyTime("2026-04-14T08:15:00.000Z");
 	assert.match(formatted, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u);
 });
 
-test("P11 preview escapes control characters instead of writing them to the terminal", () => {
+test("preview escapes control characters instead of writing them to the terminal", () => {
 	const sanitized = sanitizeForDisplay("a\u001b[31mred\u0007b\r\nc\td");
 	assert.equal(sanitized.includes("\u001b"), false);
 	assert.equal(sanitized.includes("\u0007"), false);
@@ -81,7 +81,7 @@ test("P11 preview escapes control characters instead of writing them to the term
 	assert.equal(sanitized.includes("\t"), true);
 });
 
-test("P11 remote terminals and clipboard failures are reported honestly", async () => {
+test("remote terminals and clipboard failures are reported honestly", async () => {
 	const local = await copyBody("hello", async () => undefined, {});
 	assert.equal(local.status, "copied");
 	const remote = await copyBody("hello", async () => undefined, { SSH_CONNECTION: "1 2 3 4" });
@@ -100,7 +100,7 @@ test("P11 remote terminals and clipboard failures are reported honestly", async 
 	assert.equal(isRemoteClipboard({}), false);
 });
 
-test("P03 a completed message with only thinking blocks is not collectable", () => {
+test("a completed message with only thinking blocks is not collectable", () => {
 	const entry = assistant("a1", [{ type: "thinking", thinking: "only thinking" }]);
 	assert.equal(isCompletedAssistant(entry), false);
 });

@@ -19,7 +19,7 @@ function samples(count: number): PinRecord[] {
 	}));
 }
 
-test("P16 filtering one thousand records stays fast", () => {
+test("filtering one thousand records stays fast", () => {
 	const records = samples(1000);
 	const coldStart = performance.now();
 	const all = queryRecords(records, { keyword: "", tag: null });
@@ -36,7 +36,7 @@ test("P16 filtering one thousand records stays fast", () => {
 	assert.ok(elapsedFilter < 500, `keyword filter too slow: ${elapsedFilter.toFixed(2)}ms`);
 });
 
-test("P16 reading one thousand stored records from disk is bounded and measured", async () => {
+test("reading one thousand stored records from disk is bounded and measured", async () => {
 	const root = tempDir("pb-perf-");
 	const resolved = await resolveProject(tempDir("pb-perf-proj-"));
 	if (!resolved.ok) throw new Error(resolved.message);
