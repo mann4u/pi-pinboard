@@ -1,5 +1,3 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-
 /** Minimal structural shapes of the session entries this extension reads. */
 export interface ContentBlockLike {
 	type?: string;
@@ -134,27 +132,4 @@ export async function copyBody(
 		return { status: "requested", message: "已向终端发出复制请求，请在目标位置确认粘贴内容。" };
 	}
 	return { status: "copied", message: "已复制到剪贴板。" };
-}
-
-/** Minimal UI surface used by the command handlers, so tests can supply a fake host. */
-export interface HostUI {
-	notify(message: string, level: "info" | "warning" | "error"): void;
-	select(title: string, options: string[]): Promise<string | undefined>;
-	confirm(title: string, message: string): Promise<boolean>;
-	editor(title: string, prefill: string): Promise<string | undefined>;
-	input(title: string, placeholder: string): Promise<string | undefined>;
-	pasteToEditor(text: string): void;
-	getEditorText(): string;
-}
-
-export function hostUI(ctx: ExtensionContext): HostUI {
-	return {
-		notify: (message, level) => ctx.ui.notify(message, level),
-		select: (title, options) => ctx.ui.select(title, options),
-		confirm: (title, message) => ctx.ui.confirm(title, message),
-		editor: (title, prefill) => ctx.ui.editor(title, prefill),
-		input: (title, placeholder) => ctx.ui.input(title, placeholder),
-		pasteToEditor: (text) => ctx.ui.pasteToEditor(text),
-		getEditorText: () => ctx.ui.getEditorText(),
-	};
 }
