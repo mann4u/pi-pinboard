@@ -10,13 +10,13 @@
 
 ## 建议的回归范围
 
-| 触发条件 | 优先复测 |
+| 触发条件 | 复测范围 |
 | --- | --- |
-| Pi 升级 | P09–P11、P15、P16（命令、面板、复制、粘贴、会话切换、安装加载） |
-| 编辑器或终端行为变化 | P09–P11（草稿、中间光标插入、长文本折叠） |
-| 剪贴板实现变化 | P11（本地复制、远端 OSC 52 未确认、模拟失败） |
-| 会话事件或 `getBranch()` 变化 | P03、P05、P15 |
-| 文件格式变更 | 先备份 `~/.pi-pinboard/`，在副本上跑 P01–P08 与导出验收（P13、P14），再复核 |
+| Pi 升级 | 命令、面板、复制粘贴、快捷键与安装加载（`tests/commands.test.ts`、`tests/board.test.ts`、`tests/shortcut.test.ts`） |
+| 编辑器或终端行为变化 | 草稿保留、中间光标插入、长文本折叠、Kitty 键盘协议（`tests/commands.test.ts`、`tests/board.test.ts`） |
+| 剪贴板实现变化 | 本地复制、远端 OSC 52 未确认、模拟失败（`tests/pi.test.ts`） |
+| 会话事件或 `getBranch()` 变化 | 消息筛选、旧面板回调失效、项目定位（`tests/pi.test.ts`、`tests/commands.test.ts`、`tests/project.test.ts`） |
+| 文件格式变更 | 先备份 `~/.pi-pinboard/`，在副本上跑 `tests/store.test.ts`、`tests/pins.test.ts` 与 `tests/export.test.ts`，再复核 |
 
 ## 回归命令
 
@@ -25,7 +25,7 @@ npm run typecheck
 npm test
 ```
 
-测试覆盖：仓库边界（P01、P02）、消息筛选与摘录（P03、P04）、原会话删除后的读取（P05）、并发/删除/异常（P06–P08）、面板与草稿（P09–P12）、复制（P11）、导出（P13、P14）、会话切换（P15）、1,000 条规模（P16）。
+测试覆盖：仓库边界与身份（`tests/project.test.ts`）、消息筛选与摘录（`tests/pi.test.ts`）、记录校验与查询（`tests/pins.test.ts`）、并发/删除/异常（`tests/store.test.ts`）、面板与草稿（`tests/board.test.ts`）、复制（`tests/pi.test.ts`）、导出（`tests/export.test.ts`）、会话切换（`tests/commands.test.ts`）、快捷键冲突（`tests/shortcut.test.ts`）、1,000 条规模（`tests/performance.test.ts`）、文档一致性（`tests/acceptance-record.test.ts`）。
 
 ## 已知限制
 

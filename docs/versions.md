@@ -11,7 +11,7 @@
 | 操作系统 | macOS 27.4 |
 | 终端 | `TERM=xterm-256color`（Python `pty` 驱动的真实 Pi 终端） |
 
-以上为编写 1.0.0 验收记录时实际使用的版本。换用更高 Pi 版本前，先按 `docs/maintenance.md` 的回归范围复测。
+以上为发布 1.0.1 时实际验证过的版本。换用更高 Pi 版本前，先按 `docs/maintenance.md` 的回归范围复测。
 
 ## 使用的宿主接口
 
@@ -36,7 +36,7 @@ Pi 1.10.0 的内置默认键位中不含 `ctrl+shift+b`。扩展在注册前读�
 
 | 组件 | 版本 | 许可证 |
 | --- | --- | --- |
-| pi-pinboard | 1.0.0 | MIT（见 `LICENSE`） |
+| pi-pinboard | 1.0.1 | MIT（见 `LICENSE`） |
 | `@earendil-works/pi-coding-agent`（peer） | 1.10.0 | MIT |
 | `@earendil-works/pi-tui`（peer） | 1.10.0 | MIT |
 | `typescript`（开发） | 7.1.2 | Apache-2.0 |
