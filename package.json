@@ -1,9 +1,13 @@
 {
   "name": "pi-pinboard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pin decisions and replies in Pi, find them again from any session in the same Git repository.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mann4u/pi-pinboard.git"
+  },
   "keywords": [
     "pi-package",
     "pi-extension",
