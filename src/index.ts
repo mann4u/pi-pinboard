@@ -193,12 +193,18 @@ async function pinCommand(ctx: ExtensionContext): Promise<void> {
 
 	const labels = replyLabels(replies);
 	const picked = await ctx.ui.select("选择要收藏的助手回复", labels);
-	if (picked === undefined) return;
+	if (picked === undefined) {
+		ctx.ui.notify("已取消收藏。", "info");
+		return;
+	}
 	const reply = replies[labels.indexOf(picked)];
 	if (!reply) return;
 
 	const modeChoice = await ctx.ui.select("保存方式", ["保存完整回复", "编辑摘录"]);
-	if (modeChoice === undefined) return;
+	if (modeChoice === undefined) {
+		ctx.ui.notify("已取消收藏。", "info");
+		return;
+	}
 
 	let kind: "full" | "excerpt" = "full";
 	let body = reply.text;
@@ -334,6 +340,12 @@ async function pinsCommand(ctx: ExtensionContext): Promise<void> {
 	const token = { generation, sessionId, projectKey };
 
 	for (;;) {
+		// A long-running action (copy, export) may outlive the session; re-check before re-showing
+		// the panel so a replaced ctx is never touched.
+		if (!(await stillActive(ctx, generation, sessionId, projectKey))) {
+			notifyIfActive(ctx, "会话或项目已切换，已取消操作。", "warning");
+			break;
+		}
 		const model = new BoardModel({
 			projectName: project.name,
 			records: opened.records,

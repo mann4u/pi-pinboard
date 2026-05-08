@@ -448,3 +448,22 @@ test("exporting a filter with zero matches reports why no file was created", asy
 	assert.equal(files.length, 0);
 	assert.match(host.notifications.map((n) => n.message).join("\n"), /没有匹配的收藏/u);
 });
+
+test("a session change after a panel action stops the panel from reopening", async () => {
+	const h = await harness();
+	const seed = h.host({
+		ui: { select: [labelFor(REPLY_FULL, "d12ac301"), "保存完整回复", "无标签"], confirm: [true] },
+	});
+	await h.start(seed.ctx);
+	await h.run("pin", seed.ctx);
+
+	const host = h.host({});
+	await h.start(host.ctx);
+	const run = h.run("pins", host.ctx);
+	const panel = await openPanel(host).wait();
+	panel.keys("c");
+	for (const handler of h.registered.shutdownHandlers) await handler();
+	await run;
+
+	assert.equal(host.panels.length, 1);
+});
