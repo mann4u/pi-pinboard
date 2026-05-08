@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
@@ -137,7 +138,7 @@ test("the exported file omits local paths and session ids", () => {
 	]);
 	assert.equal(markdown.includes("secret-session"), false);
 	assert.equal(markdown.includes("abc123"), false);
-	assert.equal(markdown.includes("/Users/"), false);
+	assert.equal(markdown.includes(homedir()), false);
 });
 
 test("titles escape Markdown punctuation", () => {
