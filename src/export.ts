@@ -137,7 +137,7 @@ export async function writeExport(dir: string, projectName: string, records: Pin
 }
 
 export interface ExportOutcome {
-	status: "written" | "empty" | "changed" | "failed";
+	status: "written" | "empty" | "failed";
 	path?: string;
 	count: number;
 	ids: string[];
